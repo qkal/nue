@@ -1,5 +1,7 @@
 mod commands;
 mod state;
+#[cfg(test)]
+mod tests_integration;
 
 use parking_lot::Mutex;
 use state::AppState;
