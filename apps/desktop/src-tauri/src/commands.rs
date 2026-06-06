@@ -384,3 +384,241 @@ fn parse_state_filter(s: &str) -> CardState {
         _ => CardState::New,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anki_core::{Card, CardState};
+    use uuid::Uuid;
+
+    // ── parse_state_filter ────────────────────────────────────────────────────
+
+    #[test]
+    fn parse_state_filter_learning() {
+        assert_eq!(parse_state_filter("learning"), CardState::Learning);
+    }
+
+    #[test]
+    fn parse_state_filter_review() {
+        assert_eq!(parse_state_filter("review"), CardState::Review);
+    }
+
+    #[test]
+    fn parse_state_filter_relearning() {
+        assert_eq!(parse_state_filter("relearning"), CardState::Relearning);
+    }
+
+    #[test]
+    fn parse_state_filter_new_explicit() {
+        // "new" is not one of the explicit match arms, falls through to default
+        assert_eq!(parse_state_filter("new"), CardState::New);
+    }
+
+    #[test]
+    fn parse_state_filter_empty_string_defaults_to_new() {
+        assert_eq!(parse_state_filter(""), CardState::New);
+    }
+
+    #[test]
+    fn parse_state_filter_unknown_defaults_to_new() {
+        assert_eq!(parse_state_filter("suspended"), CardState::New);
+        assert_eq!(parse_state_filter("REVIEW"), CardState::New);
+        assert_eq!(parse_state_filter("Learning"), CardState::New);
+    }
+
+    // ── card_to_dto ───────────────────────────────────────────────────────────
+
+    fn make_card(state: CardState) -> Card {
+        let note_id = Uuid::new_v4();
+        let template_id = Uuid::new_v4();
+        let deck_id = Uuid::new_v4();
+        let mut card = Card::new(note_id, template_id, deck_id);
+        card.state = state;
+        card
+    }
+
+    #[test]
+    fn card_to_dto_state_new() {
+        let card = make_card(CardState::New);
+        let dto = card_to_dto(card);
+        assert_eq!(dto.state, "new");
+    }
+
+    #[test]
+    fn card_to_dto_state_learning() {
+        let card = make_card(CardState::Learning);
+        let dto = card_to_dto(card);
+        assert_eq!(dto.state, "learning");
+    }
+
+    #[test]
+    fn card_to_dto_state_review() {
+        let card = make_card(CardState::Review);
+        let dto = card_to_dto(card);
+        assert_eq!(dto.state, "review");
+    }
+
+    #[test]
+    fn card_to_dto_state_relearning() {
+        let card = make_card(CardState::Relearning);
+        let dto = card_to_dto(card);
+        assert_eq!(dto.state, "relearning");
+    }
+
+    #[test]
+    fn card_to_dto_ids_are_stringified_uuids() {
+        let note_id = Uuid::new_v4();
+        let template_id = Uuid::new_v4();
+        let deck_id = Uuid::new_v4();
+        let card = Card::new(note_id, template_id, deck_id);
+
+        let dto = card_to_dto(card.clone());
+
+        assert_eq!(dto.id, card.id.to_string());
+        assert_eq!(dto.note_id, note_id.to_string());
+        assert_eq!(dto.template_id, template_id.to_string());
+        assert_eq!(dto.deck_id, deck_id.to_string());
+    }
+
+    #[test]
+    fn card_to_dto_numeric_fields_preserved() {
+        let mut card = make_card(CardState::Review);
+        card.due = 42;
+        card.interval = 7;
+        card.ease_factor = 2.5;
+        card.reps = 10;
+        card.lapses = 2;
+
+        let dto = card_to_dto(card);
+
+        assert_eq!(dto.due, 42);
+        assert_eq!(dto.interval, 7);
+        assert!((dto.ease_factor - 2.5).abs() < f32::EPSILON);
+        assert_eq!(dto.reps, 10);
+        assert_eq!(dto.lapses, 2);
+    }
+
+    // ── DTO serde round-trips ─────────────────────────────────────────────────
+
+    #[test]
+    fn deck_dto_serde_round_trip() {
+        let dto = DeckDto {
+            id: Uuid::new_v4().to_string(),
+            name: "My Deck".to_string(),
+            parent_id: None,
+            options: anki_core::DeckOptions::default(),
+        };
+        let json = serde_json::to_string(&dto).expect("serialization failed");
+        let decoded: DeckDto = serde_json::from_str(&json).expect("deserialization failed");
+        assert_eq!(decoded.id, dto.id);
+        assert_eq!(decoded.name, dto.name);
+        assert!(decoded.parent_id.is_none());
+    }
+
+    #[test]
+    fn deck_dto_serde_with_parent_id() {
+        let parent_id = Uuid::new_v4().to_string();
+        let dto = DeckDto {
+            id: Uuid::new_v4().to_string(),
+            name: "Child Deck".to_string(),
+            parent_id: Some(parent_id.clone()),
+            options: anki_core::DeckOptions::default(),
+        };
+        let json = serde_json::to_string(&dto).expect("serialization failed");
+        let decoded: DeckDto = serde_json::from_str(&json).expect("deserialization failed");
+        assert_eq!(decoded.parent_id, Some(parent_id));
+    }
+
+    #[test]
+    fn card_dto_serde_round_trip() {
+        let dto = CardDto {
+            id: Uuid::new_v4().to_string(),
+            note_id: Uuid::new_v4().to_string(),
+            template_id: Uuid::new_v4().to_string(),
+            deck_id: Uuid::new_v4().to_string(),
+            state: "review".to_string(),
+            due: 12345,
+            interval: 3,
+            ease_factor: 2.5,
+            reps: 5,
+            lapses: 1,
+        };
+        let json = serde_json::to_string(&dto).expect("serialization failed");
+        let decoded: CardDto = serde_json::from_str(&json).expect("deserialization failed");
+        assert_eq!(decoded.id, dto.id);
+        assert_eq!(decoded.state, "review");
+        assert_eq!(decoded.reps, 5);
+    }
+
+    #[test]
+    fn note_dto_serde_round_trip() {
+        let dto = NoteDto {
+            id: Uuid::new_v4().to_string(),
+            note_type_id: Uuid::new_v4().to_string(),
+            deck_id: Uuid::new_v4().to_string(),
+            field_values: vec!["Front text".to_string(), "Back text".to_string()],
+            tags: vec!["tag1".to_string(), "tag2".to_string()],
+        };
+        let json = serde_json::to_string(&dto).expect("serialization failed");
+        let decoded: NoteDto = serde_json::from_str(&json).expect("deserialization failed");
+        assert_eq!(decoded.field_values, vec!["Front text", "Back text"]);
+        assert_eq!(decoded.tags, vec!["tag1", "tag2"]);
+    }
+
+    #[test]
+    fn template_dto_serde_round_trip() {
+        let dto = TemplateDto {
+            id: Uuid::new_v4().to_string(),
+            name: "Card 1".to_string(),
+            ord: 0,
+            front: "{{Front}}".to_string(),
+            back: "{{FrontSide}}<hr>{{Back}}".to_string(),
+        };
+        let json = serde_json::to_string(&dto).expect("serialization failed");
+        let decoded: TemplateDto = serde_json::from_str(&json).expect("deserialization failed");
+        assert_eq!(decoded.name, "Card 1");
+        assert_eq!(decoded.ord, 0);
+        assert_eq!(decoded.front, "{{Front}}");
+    }
+
+    #[test]
+    fn note_type_dto_serde_round_trip() {
+        let dto = NoteTypeDto {
+            id: Uuid::new_v4().to_string(),
+            name: "Basic".to_string(),
+            fields: vec![
+                anki_core::NoteTypeField { name: "Front".to_string(), ord: 0 },
+                anki_core::NoteTypeField { name: "Back".to_string(), ord: 1 },
+            ],
+            templates: vec![TemplateDto {
+                id: Uuid::new_v4().to_string(),
+                name: "Card 1".to_string(),
+                ord: 0,
+                front: "{{Front}}".to_string(),
+                back: "{{Back}}".to_string(),
+            }],
+            css: ".card { color: black; }".to_string(),
+        };
+        let json = serde_json::to_string(&dto).expect("serialization failed");
+        let decoded: NoteTypeDto = serde_json::from_str(&json).expect("deserialization failed");
+        assert_eq!(decoded.name, "Basic");
+        assert_eq!(decoded.fields.len(), 2);
+        assert_eq!(decoded.templates.len(), 1);
+        assert_eq!(decoded.css, ".card { color: black; }");
+    }
+
+    // ── UUID parsing helpers (inline logic used in commands) ──────────────────
+
+    #[test]
+    fn invalid_uuid_string_yields_error() {
+        let result = Uuid::parse_str("not-a-uuid");
+        assert!(result.is_err(), "invalid UUID should produce an error");
+    }
+
+    #[test]
+    fn valid_uuid_string_parses_successfully() {
+        let id = Uuid::new_v4();
+        let parsed = Uuid::parse_str(&id.to_string()).expect("round-trip UUID parse failed");
+        assert_eq!(parsed, id);
+    }
+}
