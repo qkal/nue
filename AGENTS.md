@@ -4,30 +4,47 @@ Guidance for AI agents working in this repository.
 
 ## Project status
 
-This repository (`nue`) is currently a **greenfield stub**: it contains only `README.md` with the project title. There is no application source, package manifest, Docker Compose file, CI workflow, or test suite yet.
+`nue` is a Tauri 2 desktop flashcard app with a Rust workspace and React frontend.
+
+| Area | Path |
+|------|------|
+| Domain / scheduler / renderer | `crates/anki_core` |
+| SQLite storage | `crates/storage` |
+| Anki compatibility stubs | `crates/anki_compat` |
+| Desktop app | `apps/desktop` |
+| Design spec | `docs/superpowers/specs/2026-06-06-anki-compatible-core-design.md` |
+| Implementation plan | `docs/superpowers/plans/2026-06-06-v1-implementation-plan.md` |
 
 ## Cursor Cloud specific instructions
 
-### Update script behavior
+### Update script
 
-The VM update script is a no-op (`true`) because there are no language runtimes or dependencies declared in the repo. After manifests are added (for example `package.json`, `pyproject.toml`, `go.mod`), **update the update script** in Cursor environment settings to match (for example `npm install`, `uv sync`).
+```bash
+cd apps/desktop && npm install
+```
+
+Rust dependencies are fetched by Cargo on first build. On Linux, system packages for Tauri are required (see README).
 
 ### Services
 
 | Service | Required? | How to run |
 |---------|-----------|------------|
-| *(none)* | — | No services are defined in this repository yet. |
+| nue desktop (dev) | For UI work | `cd apps/desktop && npm run tauri dev` |
 
-When services are added, document startup commands here instead of duplicating full README content.
+No background server; the app is a local desktop process with SQLite.
 
-### Lint / test / build / dev
+### Lint / test / build
 
-No standard commands exist until tooling is added. Typical first steps for a new stack:
+```bash
+# Rust unit + integration tests (library crates)
+cargo test -p anki_core -p storage -p anki_compat
 
-1. Add the chosen manifest and lockfile at the repo root (or under an app directory).
-2. Document setup in `README.md` (install, env vars, dev server).
-3. Add scripts or Makefile targets for `lint`, `test`, `build`, and `dev`.
-4. Re-run environment setup so the VM update script and this section reflect the real workflow.
+# Frontend production build
+cd apps/desktop && npm run build
+
+# Desktop binary (debug)
+cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
 
 ### Git
 
@@ -36,5 +53,7 @@ No standard commands exist until tooling is added. Typical first steps for a new
 
 ### Gotchas
 
-- Do not assume a monorepo, Node, Python, or Docker setup until files appear in the tree.
-- `git` operations and workspace sync work; there is nothing to compile or serve locally yet.
+- UI must not implement scheduler or template logic; use Tauri commands in `apps/desktop/src-tauri/src/commands.rs`.
+- Do not copy Anki source into `anki_compat` without updating `ATTRIBUTION.md` and license files first.
+- Tauri Linux builds need GTK/WebKit dev libraries installed in the VM.
+- `cargo test` at workspace root builds the desktop crate too; use `-p` flags for faster library-only runs.
